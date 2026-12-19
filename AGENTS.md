@@ -115,6 +115,14 @@ mvn -q -Dtest=ModelEvaluationSmokeTest test -Deval.dataset=classpath:eval/datase
 $body = @{ messages = @(@{ role='user'; content='酷歌KTV的营业时间是几点' }) } | ConvertTo-Json -Depth 5 -Compress
 Invoke-WebRequest 'http://127.0.0.1:8082/ai/chat' -Method Post -ContentType 'application/json; charset=utf-8' `
   -Body ([Text.Encoding]::UTF8.GetBytes($body)) -UseBasicParsing
+
+# 备份/恢复（环境变量说明与演练记录见 docs/runbook-backup-restore.md；backups/ 已 gitignore）
+bash ops/backup/mysql-full.sh
+bash ops/backup/mysql-binlog-sync.sh
+bash ops/backup/redis-backup.sh
+bash ops/backup/images-backup.sh
+bash ops/backup/restore.sh backups/mysql/mysql-full-<ts>.sql.gz --target-db xiangli_restore_<ts> --pitr-to 'YYYY-MM-DD HH:MM:SS'
+bash ops/backup/verify-restore.sh --target-db xiangli_restore_<ts>
 ```
 
 ## 7. 本次起新增的护栏/治理相关文件（后续改动入口）
@@ -132,7 +140,8 @@ Invoke-WebRequest 'http://127.0.0.1:8082/ai/chat' -Method Post -ContentType 'app
 - `src/main/java/com/xiangli/modules/ai/agent/action/AiActionToolBox.java`（演示写工具，默认关闭）
 - 配置：`xiangli.ai.guard.enabled / timeout-millis`、`xiangli.ai.mcp.include-tools / exclude-tools / trusted-readonly-tools`、`xiangli.ai.capabilities.*`、`xiangli.ai.actions.sample-enabled / pending-ttl-seconds / claim-lease-seconds / done-ttl-seconds`、`xiangli.ai.read-timeout-millis`、`spring.ai.retry.max-attempts / backoff.*`、`XIANGLI_AI_MODEL`
 - 测试：`OutputGuardTest`、`AgentLoopFlowTest`、`AiToolRegistryTest`、`AiChatOrchestratorTest`、`ModelCapabilitiesTest`、`AiErrorCodesTest`、`ReasoningContentIsolationTest`、`PendingActionServiceTest`、`GovernedToolCallbackTest`、`AiControllerActionsTest`、`AiRetryConfigTest`、`PromptCachePrefixTest`
-- 文档：`docs/ai-deepseek.md`、`docs/ops-checklist.md`
+- 文档：`docs/ai-deepseek.md`、`docs/ops-checklist.md`、`docs/runbook-backup-restore.md`
+- 备份/恢复：`ops/backup/*.sh`（MySQL 全量+binlog+PITR、Redis、图片、恢复校验）；`backups/` 已 gitignore；演练记录与限制见 `docs/runbook-backup-restore.md`
 
 ## 8. 汇报模板（每次交付）
 

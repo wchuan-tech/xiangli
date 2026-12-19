@@ -177,7 +177,18 @@ Copy-Item -Recurse -Force ..\temp\imgs-backup\* nginx-1.18.0\html\xiangli\imgs\
 ```
 
 > 目录为空时服务仍能启动，只是店铺/笔记图片显示为破图；上传接口写入的也是这个目录。
-### 5.1 git 体积说明（「图片历史」是什么）
+
+### 5.1 自动化备份与恢复（2026-12-19 起）
+
+完整步骤、RPO/RTO、定时任务与演练记录见 [runbook-backup-restore.md](runbook-backup-restore.md)。要点：
+
+- 脚本在 `ops/backup/`：`mysql-full.sh`、`mysql-binlog-sync.sh`、`mysql-pitr.sh`、`restore.sh`、`verify-restore.sh`、`redis-backup.sh`、`images-backup.sh`；密码只走环境变量。
+- `docker-compose.yml` 已为全部服务加 `restart: unless-stopped` 与资源限制；MySQL 固定 `server-id=1`、binlog 保留 7 天；Redis 保持 AOF `everysec`。
+- 2026-12-19 演练：全量备份 → 4 张表各插 1 行标记 → 恢复到临时库并 PITR → 4 表计数与标记行均通过，**RTO=4s**（空库/4 行数据；生产量级 RTO 未测）；Redis `redis-check-rdb`/`redis-check-aof` 通过；图片备份 314 文件/64MB/7s。
+- `backups/` 已 gitignore，默认同机备份；未见异地/对象存储同步与 Sentinel 高可用（A2 另行评估）。
+- 官方 `mysql:8.4` 镜像**不含 `mysqlbinlog`**；恢复演练需宿主机/工具镜像提供 MySQL 8.x client 工具。
+
+### 5.2 git 体积说明（「图片历史」是什么）
 
 图片曾经被提交进仓库，所以**旧提交里仍有它们**。`git rm --cached` 只让当前版本不再跟踪，
 不会动历史，否则老提交就损坏了。
