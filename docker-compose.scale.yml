@@ -1,0 +1,46 @@
+# A2 同宿主双实例 overlay：app + app2 + nginx-scale（upstream 同时指向两者）。
+# 默认 docker-compose.yml 的单实例行为不变；本 overlay 只用于同宿主多实例验证/部署。
+# 启动示例（显式指定服务，避免拉起 pgvector/prometheus；若镜像可用也可按需调整）：
+#   docker compose up -d mysql redis
+#   docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --no-deps --no-build app app2
+#   docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --no-deps --no-build nginx-scale
+# 访问： http://127.0.0.1:18089/ （WEB_SCALE_PORT 可覆盖）
+name: xiangli
+
+services:
+  app2:
+    extends:
+      file: docker-compose.yml
+      service: app
+    container_name: xiangli-app2
+    # 仅本机调试端口，避免与 app 的 8082/APP_PORT 冲突
+    ports: !override
+      - "127.0.0.1:${APP2_PORT:-18083}:8082"
+    depends_on: !override
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  nginx-scale:
+    image: nginx:1.27-alpine
+    container_name: xiangli-nginx-scale
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.25
+    depends_on:
+      app:
+        condition: service_healthy
+      app2:
+        condition: service_healthy
+    ports:
+      - "${WEB_SCALE_PORT:-18089}:80"
+    volumes:
+      - ./nginx-1.18.0/html/xiangli:/usr/share/nginx/html:ro
+      - ./docker/nginx-scale.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s

@@ -1,0 +1,133 @@
+# A2 Sentinel 演练 overlay：1 主 + 1 从 + 3 哨兵；默认 docker-compose.yml 行为不变。
+# 启动示例（不要用完整默认栈，pgvector/prometheus 镜像可能不可用）：
+#   docker compose -f docker-compose.yml -f docker-compose.redis-ha.yml up -d mysql redis-master redis-replica redis-sentinel-1 redis-sentinel-2 redis-sentinel-3
+#   docker compose -f docker-compose.yml -f docker-compose.redis-ha.yml up -d --no-deps --no-build app-ha
+# app-ha 使用 SPRING_DATA_REDIS_SENTINEL_MASTER/NODES；生产需为 Redis/Sentinel 配置密码/ACL/TLS。
+name: xiangli
+
+services:
+  redis-master:
+    image: redis:7.4-alpine
+    container_name: xiangli-redis-master
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 0.5
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-ha-master-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis-replica:
+    image: redis:7.4-alpine
+    container_name: xiangli-redis-replica
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 0.5
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--maxmemory-policy", "noeviction", "--replicaof", "redis-master", "6379"]
+    volumes:
+      - redis-ha-replica-data:/data
+    depends_on:
+      redis-master:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis-sentinel-1:
+    image: redis:7.4-alpine
+    container_name: xiangli-redis-sentinel-1
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.25
+    command: ["sh", "-c", "cp /etc/redis-ha/sentinel.conf /data/sentinel.conf && exec redis-server /data/sentinel.conf --sentinel"]
+    volumes:
+      - ./docker/redis-ha/sentinel.conf:/etc/redis-ha/sentinel.conf:ro
+      - redis-ha-sentinel-1-data:/data
+    depends_on:
+      redis-master:
+        condition: service_healthy
+      redis-replica:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "redis-cli", "-p", "26379", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis-sentinel-2:
+    image: redis:7.4-alpine
+    container_name: xiangli-redis-sentinel-2
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.25
+    command: ["sh", "-c", "cp /etc/redis-ha/sentinel.conf /data/sentinel.conf && exec redis-server /data/sentinel.conf --sentinel"]
+    volumes:
+      - ./docker/redis-ha/sentinel.conf:/etc/redis-ha/sentinel.conf:ro
+      - redis-ha-sentinel-2-data:/data
+    depends_on:
+      redis-master:
+        condition: service_healthy
+      redis-replica:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "redis-cli", "-p", "26379", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis-sentinel-3:
+    image: redis:7.4-alpine
+    container_name: xiangli-redis-sentinel-3
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.25
+    command: ["sh", "-c", "cp /etc/redis-ha/sentinel.conf /data/sentinel.conf && exec redis-server /data/sentinel.conf --sentinel"]
+    volumes:
+      - ./docker/redis-ha/sentinel.conf:/etc/redis-ha/sentinel.conf:ro
+      - redis-ha-sentinel-3-data:/data
+    depends_on:
+      redis-master:
+        condition: service_healthy
+      redis-replica:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "redis-cli", "-p", "26379", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app-ha:
+    extends:
+      file: docker-compose.yml
+      service: app
+    container_name: xiangli-app-ha
+    # 覆盖基础 compose 的 APP_PORT 映射，避免与本地 8082 开发实例/基础 app 冲突
+    ports: !override
+      - "127.0.0.1:${APP_HA_PORT:-18082}:8082"
+    environment:
+      SPRING_DATA_REDIS_SENTINEL_MASTER: mymaster
+      SPRING_DATA_REDIS_SENTINEL_NODES: redis-sentinel-1:26379,redis-sentinel-2:26379,redis-sentinel-3:26379
+    depends_on: !override
+      mysql:
+        condition: service_healthy
+      redis-master:
+        condition: service_healthy
+      redis-sentinel-1:
+        condition: service_healthy
+      redis-sentinel-2:
+        condition: service_healthy
+      redis-sentinel-3:
+        condition: service_healthy
+
+volumes:
+  redis-ha-master-data:
+  redis-ha-replica-data:
+  redis-ha-sentinel-1-data:
+  redis-ha-sentinel-2-data:
+  redis-ha-sentinel-3-data:

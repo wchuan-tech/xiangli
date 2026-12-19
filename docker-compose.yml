@@ -84,6 +84,7 @@ services:
       retries: 20
 
   app:
+    image: xiangli-app:latest
     build:
       context: ./xiangli
       dockerfile: Dockerfile
@@ -125,6 +126,8 @@ services:
       # 那会把空字符串传进容器，Spring AI 认为「Key 存在但为空」直接启动失败。
       - DEEPSEEK_API_KEY
       - XIANGLI_AMAP_KEY
+      # prod profile 的 ProdGuard 要求至少 16 位；本地 .env 必须显式设置（见 .env.example）
+      - XIANGLI_SYNC_TOKEN
     depends_on:
       mysql:
         condition: service_healthy
@@ -188,8 +191,28 @@ services:
       retries: 6
       start_period: 10s
 
+  # 可选：MinIO 只作为备份目标（profile=minio）；应用仍写本地/共享卷，不接入 S3 SDK。
+  # 启用：docker compose --profile minio up -d minio；必须设置 MINIO_ROOT_USER/MINIO_ROOT_PASSWORD。
+  minio:
+    image: minio/minio:latest
+    container_name: xiangli-minio
+    profiles: ["minio"]
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 0.5
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-}
+    ports:
+      - "127.0.0.1:${MINIO_API_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio-data:/data
+
 volumes:
   mysql-data:
   redis-data:
   pgvector-data:
   prometheus-data:
+  minio-data:
