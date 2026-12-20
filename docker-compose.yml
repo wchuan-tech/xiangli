@@ -192,9 +192,13 @@ services:
       start_period: 10s
 
   # 可选：MinIO 只作为备份目标（profile=minio）；应用仍写本地/共享卷，不接入 S3 SDK。
-  # 启用：docker compose --profile minio up -d minio；必须设置 MINIO_ROOT_USER/MINIO_ROOT_PASSWORD。
+  # 官方 minio/minio 镜像已下架（2026-09），这里从 GitHub Release 固定版本+sha256 自建；
+  # 启用：docker compose --profile minio up -d --build minio；必须设置 MINIO_ROOT_USER/MINIO_ROOT_PASSWORD。
   minio:
-    image: minio/minio:latest
+    build:
+      context: ./docker/minio
+      dockerfile: Dockerfile
+    image: xiangli-minio:local
     container_name: xiangli-minio
     profiles: ["minio"]
     restart: unless-stopped
@@ -209,6 +213,13 @@ services:
       - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
     volumes:
       - minio-data:/data
+    healthcheck:
+      # Alpine busybox 自带 wget；不额外装 curl
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9000/minio/health/live || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
 
 volumes:
   mysql-data:

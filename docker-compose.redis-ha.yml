@@ -12,11 +12,15 @@ services:
     restart: unless-stopped
     mem_limit: 512m
     cpus: 0.5
-    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--maxmemory-policy", "noeviction"]
+    command: ["sh", "/usr/local/bin/entrypoint-redis.sh"]
+    environment:
+      REDIS_ROLE: master
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
     volumes:
+      - ./docker/redis-ha/entrypoint-redis.sh:/usr/local/bin/entrypoint-redis.sh:ro
       - redis-ha-master-data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$${REDIS_PASSWORD:-}\" redis-cli ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -27,14 +31,18 @@ services:
     restart: unless-stopped
     mem_limit: 512m
     cpus: 0.5
-    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--maxmemory-policy", "noeviction", "--replicaof", "redis-master", "6379"]
+    command: ["sh", "/usr/local/bin/entrypoint-redis.sh"]
+    environment:
+      REDIS_ROLE: replica
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
     volumes:
+      - ./docker/redis-ha/entrypoint-redis.sh:/usr/local/bin/entrypoint-redis.sh:ro
       - redis-ha-replica-data:/data
     depends_on:
       redis-master:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$${REDIS_PASSWORD:-}\" redis-cli ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -45,9 +53,12 @@ services:
     restart: unless-stopped
     mem_limit: 128m
     cpus: 0.25
-    command: ["sh", "-c", "cp /etc/redis-ha/sentinel.conf /data/sentinel.conf && exec redis-server /data/sentinel.conf --sentinel"]
+    command: ["sh", "/usr/local/bin/entrypoint-sentinel.sh"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
     volumes:
       - ./docker/redis-ha/sentinel.conf:/etc/redis-ha/sentinel.conf:ro
+      - ./docker/redis-ha/entrypoint-sentinel.sh:/usr/local/bin/entrypoint-sentinel.sh:ro
       - redis-ha-sentinel-1-data:/data
     depends_on:
       redis-master:
@@ -66,9 +77,12 @@ services:
     restart: unless-stopped
     mem_limit: 128m
     cpus: 0.25
-    command: ["sh", "-c", "cp /etc/redis-ha/sentinel.conf /data/sentinel.conf && exec redis-server /data/sentinel.conf --sentinel"]
+    command: ["sh", "/usr/local/bin/entrypoint-sentinel.sh"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
     volumes:
       - ./docker/redis-ha/sentinel.conf:/etc/redis-ha/sentinel.conf:ro
+      - ./docker/redis-ha/entrypoint-sentinel.sh:/usr/local/bin/entrypoint-sentinel.sh:ro
       - redis-ha-sentinel-2-data:/data
     depends_on:
       redis-master:
@@ -87,9 +101,12 @@ services:
     restart: unless-stopped
     mem_limit: 128m
     cpus: 0.25
-    command: ["sh", "-c", "cp /etc/redis-ha/sentinel.conf /data/sentinel.conf && exec redis-server /data/sentinel.conf --sentinel"]
+    command: ["sh", "/usr/local/bin/entrypoint-sentinel.sh"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
     volumes:
       - ./docker/redis-ha/sentinel.conf:/etc/redis-ha/sentinel.conf:ro
+      - ./docker/redis-ha/entrypoint-sentinel.sh:/usr/local/bin/entrypoint-sentinel.sh:ro
       - redis-ha-sentinel-3-data:/data
     depends_on:
       redis-master:
@@ -113,6 +130,8 @@ services:
     environment:
       SPRING_DATA_REDIS_SENTINEL_MASTER: mymaster
       SPRING_DATA_REDIS_SENTINEL_NODES: redis-sentinel-1:26379,redis-sentinel-2:26379,redis-sentinel-3:26379
+      # 可选：与 redis-master/replica 的 requirepass 对应；Sentinel 用 sentinel auth-pass 监控
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-}
     depends_on: !override
       mysql:
         condition: service_healthy

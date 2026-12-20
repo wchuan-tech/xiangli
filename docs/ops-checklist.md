@@ -187,7 +187,7 @@ Copy-Item -Recurse -Force ..\temp\imgs-backup\* nginx-1.18.0\html\xiangli\imgs\
 - 2026-12-19 演练：全量备份 → 4 张表各插 1 行标记 → 恢复到临时库并 PITR → 4 表计数与标记行均通过，**RTO=4s**（空库/4 行数据；生产量级 RTO 未测）；Redis `redis-check-rdb`/`redis-check-aof` 通过；图片备份 314 文件/64MB/7s。
 - `backups/` 已 gitignore，默认同机备份；未见异地/对象存储同步与 Sentinel 高可用（A2 另行评估）。
 - 官方 `mysql:8.4` 镜像**不含 `mysqlbinlog`**；恢复演练需宿主机/工具镜像提供 MySQL 8.x client 工具。
-- A2：Redis Sentinel、同宿主双实例、MinIO（仅备份目标）/CDN 反代见 [runbook-ha-scale.md](runbook-ha-scale.md)；本地实测 Sentinel 主从切换、双实例登录/会话与单实例停机切换；MinIO 镜像拉取被代理拒绝，**未运行验证**；应用级 S3 未做。`XIANGLI_SYNC_TOKEN` 为 prod profile 必填（至少 16 位），`docker-compose.yml` 已透传，`.env.example` 仅占位。
+- A2：Redis Sentinel、同宿主双实例、MinIO（仅备份目标）/CDN 反代见 [runbook-ha-scale.md](runbook-ha-scale.md)；本地实测 Sentinel 主从切换（含可选 `REDIS_PASSWORD` data 认证 + sentinel auth-pass）、双实例登录/会话与单实例停机切换；MinIO 官方镜像已下架，2026-12-20 用 GitHub Release 固定版本+sha256 自建 `xiangli-minio:local`，实测启动/健康/同步/下载校验通过（社区版已归档，无安全更新，生产需评估替代）；应用级 S3 未做。`XIANGLI_SYNC_TOKEN` 为 prod profile 必填（至少 16 位），`docker-compose.yml` 已透传，`.env.example` 仅占位；Sentinel 生产仍缺 TLS/Sentinel 自身认证/Redisson 升级/切换窗口重试。
 
 ### 5.2 git 体积说明（「图片历史」是什么）
 

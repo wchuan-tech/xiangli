@@ -130,8 +130,8 @@ docker compose -f docker-compose.yml -f docker-compose.redis-ha.yml up -d --no-b
 docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d mysql redis
 docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --no-deps --no-build app app2
 docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --no-deps --no-build nginx-scale
-docker compose --profile minio up -d minio   # 仅备份目标；需设置 MINIO_ROOT_USER/MINIO_ROOT_PASSWORD
-bash ops/backup/minio-sync.sh                # 需要 mc；把 backups/ 同步到 MinIO
+docker compose --profile minio up -d --build minio   # 仅备份目标；需设置 MINIO_ROOT_USER/MINIO_ROOT_PASSWORD；自建镜像见 docker/minio/Dockerfile
+bash ops/backup/minio-sync.sh                # mc 已含在 xiangli-minio:local；把 backups/ 同步到 MinIO（2026-12-20 实测通过）
 ```
 
 ## 7. 本次起新增的护栏/治理相关文件（后续改动入口）
@@ -151,7 +151,7 @@ bash ops/backup/minio-sync.sh                # 需要 mc；把 backups/ 同步�
 - 测试：`OutputGuardTest`、`AgentLoopFlowTest`、`AiToolRegistryTest`、`AiChatOrchestratorTest`、`ModelCapabilitiesTest`、`AiErrorCodesTest`、`ReasoningContentIsolationTest`、`PendingActionServiceTest`、`GovernedToolCallbackTest`、`AiControllerActionsTest`、`AiRetryConfigTest`、`PromptCachePrefixTest`
 - 文档：`docs/ai-deepseek.md`、`docs/ops-checklist.md`、`docs/runbook-backup-restore.md`、`docs/runbook-ha-scale.md`
 - 备份/恢复：`ops/backup/*.sh`（MySQL 全量+binlog+PITR、Redis、图片、恢复校验、MinIO 同步）；`backups/` 已 gitignore；演练记录与限制见 `docs/runbook-backup-restore.md`
-- A2 HA/多实例：`docker-compose.redis-ha.yml` + `docker/redis-ha/sentinel.conf`（Sentinel）、`docker-compose.scale.yml` + `docker/nginx-scale.conf`（双实例）、`docker-compose.yml` 的 `minio` profile + `ops/backup/minio-sync.sh`（仅备份目标）；`RedisConfig` 支持 `spring.data.redis.sentinel.*`；演练与限制见 `docs/runbook-ha-scale.md`
+- A2 HA/多实例：`docker-compose.redis-ha.yml` + `docker/redis-ha/sentinel.conf` + `entrypoint-*.sh`（Sentinel，支持可选 `REDIS_PASSWORD` data 认证）、`docker-compose.scale.yml` + `docker/nginx-scale.conf`（双实例）、`docker-compose.yml` 的 `minio` profile + `docker/minio/Dockerfile` + `ops/backup/minio-sync.sh`（仅备份目标；官方镜像下架，自建社区版；2026-12-20 实测）；`RedisConfig` 支持 `spring.data.redis.sentinel.*`；演练与限制见 `docs/runbook-ha-scale.md`
 
 ## 8. 汇报模板（每次交付）
 

@@ -11,10 +11,12 @@ source "$SCRIPT_DIR/_common.sh"
 : "${MINIO_ACCESS_KEY:?MINIO_ACCESS_KEY 必须通过环境变量提供}"
 : "${MINIO_SECRET_KEY:?MINIO_SECRET_KEY 必须通过环境变量提供}"
 : "${MINIO_BUCKET:=xiangli-backups}"
-: "${MINIO_ALIAS:=xiangli-backup}"
+# MC_HOST_<alias> 的 alias 必须是合法 shell 变量后缀（不能含 -）
+: "${MINIO_ALIAS:=xiangli}"
 : "${BACKUP_DIR:=$SCRIPT_DIR/../../backups}"
 require_cmd mc
 [ -d "$BACKUP_DIR" ] || die "备份目录不存在：$BACKUP_DIR"
+[[ "$MINIO_ALIAS" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die "MINIO_ALIAS 只能包含字母数字下划线且不能以数字开头"
 
 endpoint_host="${MINIO_ENDPOINT#http://}"
 endpoint_host="${endpoint_host#https://}"
