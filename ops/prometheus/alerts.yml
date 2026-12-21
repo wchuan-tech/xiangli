@@ -1,0 +1,116 @@
+groups:
+  - name: xiangli-api
+    rules:
+      - alert: ApiHigh5xxRatio
+        expr: sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m])) / clamp_min(sum(rate(http_server_requests_seconds_count[5m])), 0.001) > 0.01
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: API 5xx 比例连续 5 分钟超过 1%
+          runbook_url: https://github.com/wchuan-tech/hmdp/blob/main/docs/observability.md
+      - alert: ApiP99LatencyHigh
+        expr: histogram_quantile(0.99, sum by (le) (rate(http_server_requests_seconds_bucket[10m]))) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: API p99 延迟连续 10 分钟超过 1 秒
+          runbook_url: https://github.com/wchuan-tech/hmdp/blob/main/docs/observability.md
+
+  - name: xiangli-resources
+    rules:
+      - alert: HikariPoolSaturated
+        expr: hikaricp_connections_active / clamp_min(hikaricp_connections_max, 1) > 0.8 or hikaricp_connections_pending > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Hikari 连接池占用超过 80% 或存在等待
+          runbook_url: https://github.com/wchuan-tech/hmdp/blob/main/docs/observability.md
+      - alert: MysqlConnectionsNearLimit
+        expr: mysql_global_status_threads_connected / clamp_min(mysql_global_variables_max_connections, 1) > 0.8
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: MySQL 当前连接数超过上限的 80%
+          runbook_url: https://github.com/wchuan-tech/hmdp/blob/main/docs/observability.md
+      - alert: RedisUnavailable
+        expr: up{job="redis"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Redis exporter 不可达
+          runbook_url: https://github.com/wchuan-tech/hmdp/blob/main/docs/observability.md
+      - alert: RedisMemoryHigh
+        expr: redis_memory_used_bytes / clamp_min(redis_memory_max_bytes, 1) > 0.85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Redis 内存使用率超过 85%
+          runbook_url: https://github.com/wchuan-tech/hmdp/blob/main/docs/observability.md
+      - alert: RedisEvictionsDetected
+        expr: increase(redis_evicted_keys_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Redis 最近 5 分钟发生 key 淘汰
+          runbook_url: https://github.com/wchuan-tech/hmdp/blob/main/docs/observability.md
+
+  - name: xiangli-business
+    rules:
+      - alert: AsyncTaskBacklogHigh
+        expr: sum(xiangli_async_task_backlog{state="waiting"}) > 1000
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: 异步任务待执行积压超过 1000
+          runbook_url: https://github.com/wchuan-tech/hmdp/blob/main/docs/observability.md
+      - alert: AsyncTaskFailed
+        expr: sum(xiangli_async_task_failed) > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: 存在终态失败的异步任务
+          runbook_url: https://github.com/wchuan-tech/hmdp/blob/main/docs/observability.md
+      - alert: OrderStreamDeadLetterNotEmpty
+        expr: xiangli_dlq_length > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: 订单 Stream 死信队列非空
+          runbook_url: https://github.com/wchuan-tech/hmdp/blob/main/docs/observability.md
+
+  - name: xiangli-ai
+    rules:
+      - alert: AiFallbackRatioHigh
+        expr: sum(increase(xiangli_ai_fallback_total[10m])) / clamp_min(sum(increase(http_server_requests_seconds_count{uri="/ai/chat"}[10m])), 1) > 0.3
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: AI fallback 比例连续 10 分钟超过 30%
+          runbook_url: https://github.com/wchuan-tech/hmdp/blob/main/docs/observability.md
+      - alert: AiModelErrorRatioHigh
+        expr: sum(rate(xiangli_ai_model_requests_total{outcome="error"}[5m])) / clamp_min(sum(rate(xiangli_ai_model_requests_total[5m])), 0.001) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: AI 模型错误率连续 5 分钟超过 10%
+          runbook_url: https://github.com/wchuan-tech/hmdp/blob/main/docs/observability.md
+      - alert: AiDailyTokenBudgetExceeded
+        expr: sum(increase(xiangli_ai_tokens_total[1d])) > on() max(xiangli_ai_daily_token_budget)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: AI 近 24 小时 token 用量超过配置预算
+          runbook_url: https://github.com/wchuan-tech/hmdp/blob/main/docs/observability.md

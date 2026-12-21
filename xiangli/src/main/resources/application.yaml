@@ -98,6 +98,11 @@ spring:
 mybatis-plus:
   type-aliases-package: com.xiangli.modules.user.entity,com.xiangli.modules.shop.entity,com.xiangli.modules.content.entity,com.xiangli.modules.social.entity,com.xiangli.modules.order.entity,com.xiangli.infrastructure.task
 xiangli:
+  metrics:
+    business:
+      enabled: ${XIANGLI_BUSINESS_METRICS_ENABLED:true}
+      refresh-millis: ${XIANGLI_BUSINESS_METRICS_REFRESH_MILLIS:20000}
+      daily-token-budget: ${XIANGLI_AI_DAILY_TOKEN_BUDGET:1000000}
   # 图片上传目录，指向 nginx 的静态资源目录，上传后可直接通过 http://localhost:8080/imgs/ 访问
   # 生产必须用 XIANGLI_UPLOAD_DIR 覆盖（见 docs/ops-checklist.md）；默认值保证本地零配置可跑
   upload-dir: "${XIANGLI_UPLOAD_DIR:C:/develop/Git/Reposity/xiangli/nginx-1.18.0/html/xiangli/imgs/}"
@@ -265,6 +270,8 @@ xiangli:
   async-task:
     scan-interval-ms: 2000
 logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%X{requestId:-},%X{userId:-}] %logger{36} - %msg%n%ex"
   level:
     # MCP 自动配置在未启用时也会打两条 sampling/elicitation 的 WARN，这里压掉
     org.springframework.ai.mcp: error
@@ -275,10 +282,15 @@ logging:
 # 线程栈和运行时日志控制只应通过受控运维入口操作，不向业务端口开放。
 # ---------------------------------------------------------------
 management:
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        xiangli.ai.model.duration: true
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health,info,metrics,prometheus
   endpoint:
     health:
       show-details: always

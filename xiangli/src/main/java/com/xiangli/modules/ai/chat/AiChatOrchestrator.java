@@ -3,6 +3,7 @@ package com.xiangli.modules.ai.chat;
 import cn.hutool.core.util.StrUtil;
 import com.xiangli.common.context.UserHolder;
 import com.xiangli.modules.ai.AiBulkhead;
+import com.xiangli.modules.ai.AiBusinessMetrics;
 import com.xiangli.modules.ai.AiErrorCodes;
 import com.xiangli.modules.ai.AiException;
 import com.xiangli.modules.ai.AiProperties;
@@ -21,6 +22,7 @@ import com.xiangli.modules.shop.service.IShopService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.ai.content.Media;
 
 import java.util.ArrayList;
@@ -75,6 +77,9 @@ public class AiChatOrchestrator {
     private final AiReplyAssembler assembler;
     private final HistoryCompactor compactor;
 
+    @Autowired(required = false)
+    private AiBusinessMetrics businessMetrics;
+
     public ChatReply chat(List<ChatMessage> messages, Long shopId, String mode, String rawConversationId) {
         return chat(messages, shopId, mode, rawConversationId, List.of());
     }
@@ -91,9 +96,11 @@ public class AiChatOrchestrator {
         noteDeprecatedMode(mode, steps);
 
         if (!aiProperties.usable()) {
+            recordFallback("key");
             return new ChatReply(DEMO_REPLY, true, List.of(), List.of(), AiRoute.SIMPLE.name(), steps);
         }
         if (!aiBulkhead.tryAcquire()) {
+            recordFallback("bulkhead");
             steps.add("舱壁已满（" + aiBulkhead.active() + "/" + aiBulkhead.maxConcurrent() + "），直接降级");
             return new ChatReply(BUSY_REPLY, true, List.of(), List.of(), AiRoute.SIMPLE.name(), steps);
         }
@@ -101,6 +108,7 @@ public class AiChatOrchestrator {
         try {
             return assemble(prepare(safe, shopId, latestUser, rawConversationId, steps), media);
         } catch (Exception e) {
+            recordFallback(classifyFallback(e));
             if (e instanceof AiException ai && (AiErrorCodes.CAPABILITY_TOOLS_UNSUPPORTED.equals(ai.getCode())
                     || AiErrorCodes.CAPABILITY_JSON_UNSUPPORTED.equals(ai.getCode()))) {
                 steps.add("降级：" + ai.getMessage() + "（" + ai.getCode() + "）");
@@ -110,6 +118,20 @@ public class AiChatOrchestrator {
         } finally {
             aiBulkhead.release();
         }
+    }
+
+    private void recordFallback(String reason) {
+        if (businessMetrics != null) businessMetrics.fallback(reason);
+    }
+
+    private static String classifyFallback(Exception exception) {
+        if (exception instanceof AiException ai) {
+            if (AiErrorCodes.CAPABILITY_TOOLS_UNSUPPORTED.equals(ai.getCode())
+                    || AiErrorCodes.CAPABILITY_JSON_UNSUPPORTED.equals(ai.getCode())) return "capability";
+            if ("HTTP_408".equals(ai.getCode()) || "TIMEOUT".equals(ai.getCode())) return "timeout";
+        }
+        if (exception instanceof java.util.concurrent.TimeoutException) return "timeout";
+        return "exception";
     }
 
     /**

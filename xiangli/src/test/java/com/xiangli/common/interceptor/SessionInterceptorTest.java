@@ -2,6 +2,7 @@ package com.xiangli.common.interceptor;
 
 import com.xiangli.common.context.UserHolder;
 import com.xiangli.modules.user.dto.UserDTO;
+import org.slf4j.MDC;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.QueryTimeoutException;
@@ -27,6 +28,7 @@ class SessionInterceptorTest {
     @AfterEach
     void cleanup() {
         UserHolder.removeUser();
+        MDC.clear();
     }
 
     @Test
@@ -62,7 +64,9 @@ class SessionInterceptorTest {
         assertTrue(refresh.preHandle(request, response, this));
         assertTrue(login.preHandle(request, response, this));
         assertEquals(7L, UserHolder.getUser().getId());
+        assertEquals("7", MDC.get("userId"));
         refresh.afterCompletion(request, response, this, null);
         assertNull(UserHolder.getUser());
+        assertNull(MDC.get("userId"));
     }
 }

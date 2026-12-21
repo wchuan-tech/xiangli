@@ -177,10 +177,17 @@ services:
     command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=15d"]
     volumes:
       - ./docker/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./ops/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus-data:/prometheus
     depends_on:
       app:
         condition: service_healthy
+      redis-exporter:
+        condition: service_started
+      mysql-exporter:
+        condition: service_started
+      alertmanager:
+        condition: service_started
     ports:
       # 仅绑定本机地址，默认不对公网开放 Prometheus 管理界面。
       - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
@@ -190,6 +197,74 @@ services:
       timeout: 5s
       retries: 6
       start_period: 10s
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.67.0
+    container_name: xiangli-redis-exporter
+    restart: unless-stopped
+    environment:
+      REDIS_ADDR: redis://redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  mysql-exporter:
+    image: prom/mysqld-exporter:v0.17.2
+    container_name: xiangli-mysql-exporter
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_NAME: root:${MYSQL_ROOT_PASSWORD:-root}@(mysql:3306)/
+    command: ["--mysqld.address=mysql:3306", "--mysqld.username=root"]
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    container_name: xiangli-alertmanager
+    restart: unless-stopped
+    environment:
+      ALERTMANAGER_WEBHOOK_URL: ${ALERTMANAGER_WEBHOOK_URL:-}
+    entrypoint: ["/bin/sh", "/etc/alertmanager/entrypoint.sh"]
+    volumes:
+      - ./ops/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./ops/alertmanager/entrypoint.sh:/etc/alertmanager/entrypoint.sh:ro
+      - alertmanager-data:/alertmanager
+    ports:
+      - "127.0.0.1:${ALERTMANAGER_PORT:-9093}:9093"
+    healthcheck:
+      test: ["CMD", "/bin/alertmanager", "--version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    container_name: xiangli-grafana
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 0.5
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-me-local}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_PATHS_PROVISIONING: /etc/grafana/provisioning
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
 
   # 可选：MinIO 只作为备份目标（profile=minio）；应用仍写本地/共享卷，不接入 S3 SDK。
   # 官方 minio/minio 镜像已下架（2026-09），这里从 GitHub Release 固定版本+sha256 自建；
@@ -226,4 +301,6 @@ volumes:
   redis-data:
   pgvector-data:
   prometheus-data:
+  alertmanager-data:
+  grafana-data:
   minio-data:

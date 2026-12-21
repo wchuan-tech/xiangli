@@ -7,6 +7,7 @@ import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.util.StrUtil;
 import com.xiangli.modules.user.dto.UserDTO;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.web.servlet.HandlerInterceptor;
@@ -62,11 +63,13 @@ public class RefreshTokenInterceptor implements HandlerInterceptor {
             log.warn("会话续期失败，异常类型 {}", e.getClass().getSimpleName());
         }
         UserHolder.saveUser(user);
+        MDC.put("userId", user.getId().toString());
         return true;
     }
 
     @Override
     public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler, Exception ex) throws Exception {
         UserHolder.removeUser();
+        MDC.remove("userId");
     }
 }

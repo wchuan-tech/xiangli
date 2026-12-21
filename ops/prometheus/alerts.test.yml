@@ -1,0 +1,25 @@
+rule_files:
+  - alerts.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'xiangli_dlq_length'
+        values: '0 0 0 0'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: OrderStreamDeadLetterNotEmpty
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'xiangli_dlq_length'
+        values: '1 1 1 1'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: OrderStreamDeadLetterNotEmpty
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: 订单 Stream 死信队列非空
+              runbook_url: https://github.com/wchuan-tech/hmdp/blob/main/docs/observability.md

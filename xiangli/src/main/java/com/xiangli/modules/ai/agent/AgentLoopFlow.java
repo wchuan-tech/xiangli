@@ -2,6 +2,7 @@ package com.xiangli.modules.ai.agent;
 
 import cn.hutool.core.util.StrUtil;
 import com.xiangli.modules.ai.AiClient;
+import com.xiangli.modules.ai.AiBusinessMetrics;
 import com.xiangli.modules.ai.AiErrorCodes;
 import com.xiangli.modules.ai.AiException;
 import com.xiangli.modules.ai.AiProperties;
@@ -61,6 +62,9 @@ public class AgentLoopFlow {
     private final AgentDefinition definition;
     private final OutputGuard outputGuard;
     private final Supplier<List<ToolCallback>> callbacksSupplier;
+
+    @Autowired(required = false)
+    private AiBusinessMetrics businessMetrics;
 
     /** 生产装配：工具由注册表提供，MCP 工具在第一次真的要用时才连接 */
     @Autowired
@@ -190,6 +194,7 @@ public class AgentLoopFlow {
                 trace.observations(), retrievalContext, trace.remainingMillis());
         addUsage(usages, first.metadata());
         if (!first.available()) {
+            if (businessMetrics != null) businessMetrics.guardUnavailable();
             trace.addNote("护栏不可用，未校验");
             return new Guarded(originalReply, usages);
         }
@@ -197,12 +202,14 @@ public class AgentLoopFlow {
         if (verdict.valid()) {
             return new Guarded(originalReply, usages);
         }
+        if (businessMetrics != null) businessMetrics.guardFailure();
 
         List<String> issues = verdict.issues() == null ? List.of() : verdict.issues();
         OutputGuard.RewriteOutcome rewrite = outputGuard.rewrite(definition, question, originalReply, issues,
                 trace.observations(), retrievalContext, trace.remainingMillis());
         addUsage(usages, rewrite.metadata());
         if (!rewrite.available()) {
+            if (businessMetrics != null) businessMetrics.guardFailure();
             trace.addNote("护栏拦截：回答未通过事实校验，已降级为数据摘要");
             return new Guarded(trace.factSummary(), usages);
         }
@@ -212,6 +219,7 @@ public class AgentLoopFlow {
                 trace.observations(), retrievalContext, trace.remainingMillis());
         addUsage(usages, recheck.metadata());
         if (!recheck.available()) {
+            if (businessMetrics != null) businessMetrics.guardUnavailable();
             trace.addNote("护栏不可用，未校验");
             return new Guarded(rewritten, usages);
         }
@@ -219,6 +227,7 @@ public class AgentLoopFlow {
             trace.addNote("护栏：回答未通过事实校验，已重写");
             return new Guarded(rewritten, usages);
         }
+        if (businessMetrics != null) businessMetrics.guardFailure();
         trace.addNote("护栏拦截：回答未通过事实校验，已降级为数据摘要");
         return new Guarded(trace.factSummary(), usages);
     }
