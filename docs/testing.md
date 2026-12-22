@@ -57,17 +57,24 @@ node pagination.js pagination-20261222
   - `doubleClick`：`requests=1`
 - **清理复核**：验收后执行 `docker compose -p xiangli-e2e-verify down -v` 并删除 `temp/` 下快照与临时 env 文件，复核无残留容器、卷或网络。
 
-### 3. 限流、订单幂等与 fail-open 实测（隔离 Redis）
+### 3. 限流、订单幂等与 fail-open 实测（隔离 Redis 26379 + 本机 Redis 6379）
 
-本次验收时本机 `6379` 的 Redis 未启动，测试实际连接隔离容器 Redis `127.0.0.1:26379` 执行：
-
-```powershell
-Set-Location xiangli
-mvn -B "-Dredis.test.port=26379" "-Dtest=RateLimitInterceptorTest,IdempotencyFilterTest,RequestProtectionLiveTest" test
-```
-
-- **单测与实时 Redis 测试**：`12/12` 通过（`IdempotencyFilterTest` 3、`RequestProtectionLiveTest` 6、`RateLimitInterceptorTest` 3；0 失败、0 错误、0 跳过；总耗时 `15.547s`）。
-- **本机复跑方式**：启动本机 `6379` Redis 后可执行 `mvn -q "-Dredis.test.port=6379" "-Dtest=RateLimitInterceptorTest,IdempotencyFilterTest,RequestProtectionLiveTest" test`。
+- **隔离容器 Redis `127.0.0.1:26379`（2026-12-22，commit `5eed6e8`）**：首轮验收时本机 `6379` Redis 未启动，连接隔离容器 Redis 执行：
+  ```powershell
+  Set-Location xiangli
+  mvn -B "-Dredis.test.port=26379" "-Dtest=RateLimitInterceptorTest,IdempotencyFilterTest,RequestProtectionLiveTest" test
+  ```
+  结果：`12/12` 通过（`IdempotencyFilterTest` 3、`RequestProtectionLiveTest` 6、`RateLimitInterceptorTest` 3；0 失败、0 错误、0 跳过；总耗时 `15.547s`）。
+- **本机 Redis `127.0.0.1:6379` 复跑（2026-12-22，commit `5b2e6c4`）**：按 `C:\develop\Redis\start.bat` 方式启动本机 Redis（`redis-server.exe redis.conf`，`redis-cli -h 127.0.0.1 -p 6379 ping` 返回 `PONG`）后复跑：
+  ```powershell
+  Set-Location xiangli
+  mvn -q -DskipTests test-compile
+  mvn -B "-Dredis.test.port=6379" "-Dtest=RateLimitInterceptorTest,IdempotencyFilterTest,RequestProtectionLiveTest" test
+  mvn -B "-Dredis.test.port=6379" test
+  ```
+  - 请求保护目标测试：`12/12` 通过（`IdempotencyFilterTest` 3、`RequestProtectionLiveTest` 6、`RateLimitInterceptorTest` 3；0 失败、0 错误、0 跳过；总耗时 `11.235s`）。
+  - 全量测试：`Tests run: 219, Failures: 0, Errors: 0, Skipped: 1`（总耗时 `42.095s`；跳过 1 项为 `ModelEvaluationSmokeTest`，因未启动 Ollama 按 `Assumptions` 正常跳过）。
+  - 复跑命令（启动本机 `6379` Redis 后可直接使用）：`mvn -q "-Dredis.test.port=6379" "-Dtest=RateLimitInterceptorTest,IdempotencyFilterTest,RequestProtectionLiveTest" test`。
 - **隔离环境停 Redis 实机演练**：停止隔离 Redis 后请求 `POST http://127.0.0.1:18082/user/code?phone=invalid-failopen`，返回 HTTP `200`（`{"success":false,"errorMsg":"手机号格式错误！"}`，无 500 泄漏），应用日志记录 `WARN RateLimitInterceptor - 限流 fail-open rule=login-code type=QueryTimeoutException`。
 - **边界与风险**：详见[全局限流与订单重试](rate-limit-idempotency.md)。限流与幂等在 Redis 异常时按约定 fail-open，**不保证完全幂等**；在 Redis 故障窗口、在途超过 `60s` TTL、提交后进程退出或客户端更换 `Idempotency-Key` 时仍可能重复执行，最终仍依赖业务层的数据库条件更新（`status=旧状态` / `balance >= amount`）与唯一索引防重复。
 

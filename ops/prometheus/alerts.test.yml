@@ -22,4 +22,4 @@ tests:
               severity: critical
             exp_annotations:
               summary: 订单 Stream 死信队列非空
-              runbook_url: https://github.com/wchuan-tech/hmdp/blob/main/docs/observability.md
+              runbook_url: https://github.com/wchuan-tech/xiangli/blob/main/docs/observability.md
