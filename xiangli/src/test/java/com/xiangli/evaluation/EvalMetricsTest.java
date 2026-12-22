@@ -47,4 +47,10 @@ class EvalMetricsTest {
         assertEquals(0.0, EvalMetrics.recallAtK(List.of("shop-1"), List.of(), 5), 1e-9);
         assertEquals(0.0, EvalMetrics.reciprocalRank(List.of("shop-1"), List.of(), 5), 1e-9);
     }
+
+    @Test
+    void behavior_pass_rate_is_null_when_no_case_was_executed() {
+        assertEquals(null, EvalMetrics.passRate(0, 0));
+        assertEquals(0.5, EvalMetrics.passRate(1, 2), 1e-9);
+    }
 }

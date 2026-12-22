@@ -13,5 +13,23 @@ import java.util.List;
 public record EvalCase(String id,
                        String query,
                        List<String> expectedDocIds,
-                       String referenceAnswer) {
+                       String referenceAnswer,
+                       String scenario,
+                       List<Message> messages,
+                       Long shopId,
+                       List<String> expectedTools,
+                       List<String> forbiddenTools,
+                       String expectedRoute,
+                       List<String> expectedStepsContains,
+                       boolean expectConfirmation,
+                       String expectedGuard,
+                       String notes) {
+
+    public EvalCase(String id, String query, List<String> expectedDocIds, String referenceAnswer) {
+        this(id, query, expectedDocIds, referenceAnswer, "single_shop", List.of(), null,
+                List.of(), List.of(), null, List.of(), false, null, null);
+    }
+
+    public record Message(String role, String content) {
+    }
 }

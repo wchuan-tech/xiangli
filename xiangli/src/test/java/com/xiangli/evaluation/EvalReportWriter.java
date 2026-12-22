@@ -44,8 +44,8 @@ public class EvalReportWriter {
                 .append("，单条超时：").append(run.caseTimeoutMs()).append(" ms\n");
         sb.append("- 向量索引：").append(run.indexInfo() == null ? "未执行" : run.indexInfo()).append("\n\n");
 
-        sb.append("| 配置 | 候选模型 | 检索 | Recall@K | MRR | Faithfulness | Relevance | 平均延迟(ms) | P95(ms) | 输入Token | 输出Token | 成功/错误 |\n");
-        sb.append("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n");
+        sb.append("| 配置 | 候选模型 | 检索 | Recall@K | MRR | Faithfulness | Relevance | 行为通过率 | 确认门禁 | 平均延迟(ms) | P95(ms) | 输入Token | 输出Token | 成功/跳过/错误 |\n");
+        sb.append("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n");
         for (EvalReport.ConfigReport c : report.configs()) {
             EvalReport.Metrics m = c.metrics();
             sb.append("| ").append(escape(c.name()))
@@ -55,17 +55,20 @@ public class EvalReportWriter {
                     .append(" | ").append(fmt(m.mrr()))
                     .append(" | ").append(fmt(m.faithfulnessAvg()))
                     .append(" | ").append(fmt(m.relevanceAvg()))
+                    .append(" | ").append(fmt(m.behaviorPassRate()))
+                    .append(" | ").append(fmt(m.confirmationGatePassRate()))
                     .append(" | ").append(latency(m.latencyMs() == null ? null : m.latencyMs().avg()))
                     .append(" | ").append(latency(m.latencyMs() == null ? null : m.latencyMs().p95()))
                     .append(" | ").append(m.tokenUsage().inputTokens())
                     .append(" | ").append(m.tokenUsage().outputTokens())
-                    .append(" | ").append(m.okCases()).append("/").append(m.errorCases())
+                    .append(" | ").append(m.okCases()).append("/").append(m.skippedCases()).append("/").append(m.errorCases())
                     .append(" |\n");
         }
         sb.append('\n');
 
         sb.append("> 指标说明：Recall@K = 前 K 个检索结果命中标准答案的比例；MRR = 首个相关文档倒数排名的均值；")
                 .append("Faithfulness / Relevance 为裁判 1-5 分均值；延迟为单条用例端到端耗时（检索 + 候选回答 + 裁判评分）。\n");
+        sb.append("> 行为通过率、工具选型、护栏和确认门禁只统计已实际执行的样本；分母为 0 时显示“未触发”。默认关闭确认写工具的样本记录为 skipped。\n");
         sb.append("> Token 数优先取模型响应 usage，缺失时为估算值（report.json 中 token_usage.estimated=true）。\n\n");
 
         boolean anyError = report.configs().stream()
@@ -77,7 +80,7 @@ public class EvalReportWriter {
             sb.append("|---|---|---|---|\n");
             for (EvalReport.ConfigReport c : report.configs()) {
                 for (EvalReport.CaseReport caseReport : c.cases()) {
-                    if ("ok".equals(caseReport.status())) {
+                    if ("ok".equals(caseReport.status()) || "skipped".equals(caseReport.status())) {
                         continue;
                     }
                     sb.append("| ").append(escape(c.name()))

@@ -45,7 +45,12 @@ public record EvalReport(RunInfo run, List<ConfigReport> configs) {
                           TokenTotals tokenUsage,
                           int totalCases,
                           int okCases,
-                          int errorCases) {
+                          int errorCases,
+                          int skippedCases,
+                          Double behaviorPassRate,
+                          Double toolSelectionPassRate,
+                          Double guardInterceptionRate,
+                          Double confirmationGatePassRate) {
     }
 
     public record LatencyStats(Long avg, Long p50, Long p95) {
@@ -56,6 +61,7 @@ public record EvalReport(RunInfo run, List<ConfigReport> configs) {
 
     public record CaseReport(String id,
                              String query,
+                             String scenario,
                              List<String> expectedDocIds,
                              List<String> retrievedDocIds,
                              Double recallAtK,
@@ -66,7 +72,11 @@ public record EvalReport(RunInfo run, List<ConfigReport> configs) {
                              TokenUsageReport tokenUsage,
                              String status,
                              String errorStage,
-                             String errorMessage) {
+                             String errorMessage,
+                             String behaviorStatus,
+                             String actualRoute,
+                             List<String> actualTools,
+                             String guardResult) {
     }
 
     public record JudgeReport(Integer faithfulness, Integer relevance, String reason) {

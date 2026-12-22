@@ -31,6 +31,9 @@ public class EvalConfig {
     /** 评估开始前是否调用现有索引接口（索引缺失时补建） */
     private boolean autoReindex = true;
 
+    /** 写工具评估默认关闭，开启只允许显式通过环境变量确认。 */
+    private boolean confirmationEnabled = false;
+
     private Judge judge = new Judge();
 
     private List<Candidate> candidates = new ArrayList<>();

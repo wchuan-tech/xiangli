@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xiangli.modules.ai.embedding.ShopVectorIndexer;
 import com.xiangli.modules.ai.retrieval.AiRetrievalService;
+import com.xiangli.modules.shop.service.IShopService;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Bindable;
@@ -29,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
- * 冒烟评估：默认只跑 {@code smoke-dataset.jsonl}（5 条）。
+ * 冒烟评估：默认只跑 {@code smoke-dataset.jsonl}（8 条）。
  * <p>
  * 需要本机 MySQL / Redis / Ollama（bge-m3 + qwen2.5:3b）或对应环境变量；
  * 模型服务不可达时测试自动跳过（Assumptions），不会让 CI 变红。
@@ -48,6 +49,9 @@ class ModelEvaluationSmokeTest {
     @Resource
     private ShopVectorIndexer shopVectorIndexer;
 
+    @Resource
+    private IShopService shopService;
+
     @Test
     void smoke_evaluation_generates_report_and_summary() throws Exception {
         EvalConfig config = Binder.get(environment)
@@ -55,7 +59,8 @@ class ModelEvaluationSmokeTest {
                 .orElseThrow(() -> new IllegalStateException("缺少 eval 配置（application-eval.yml）"));
         assumeModelsReachable(config);
 
-        ModelEvaluationRunner runner = new ModelEvaluationRunner(config, aiRetrievalService, shopVectorIndexer);
+        ModelEvaluationRunner runner = new ModelEvaluationRunner(
+                config, aiRetrievalService, shopVectorIndexer, shopService);
         EvalReport report = runner.run();
         Path dir = new EvalReportWriter().write(report, config.getOutputDir());
 
@@ -66,7 +71,7 @@ class ModelEvaluationSmokeTest {
 
         JsonNode root = new ObjectMapper().readTree(Files.readString(reportFile, StandardCharsets.UTF_8));
         JsonNode run = root.path("run");
-        assertEquals(5, run.path("dataset_size").asInt(), "默认应只跑 5 条冒烟集");
+        assertEquals(8, run.path("dataset_size").asInt(), "默认应只跑 8 条冒烟集");
         assertEquals(0.0, run.path("judge").path("temperature").asDouble(), 1e-9, "裁判温度必须是 0");
         String judgeFormat = run.path("judge").path("response_format").asText();
         assertTrue("json_schema".equals(judgeFormat) || "json_object".equals(judgeFormat),
@@ -84,19 +89,24 @@ class ModelEvaluationSmokeTest {
             assertTrue(metrics.path("relevance_avg").isNumber(), "应有 relevance 均值");
             assertEquals(0, metrics.path("error_cases").asInt(),
                     "冒烟集不应有错误用例: " + cfg.path("name").asText());
-            assertEquals(5, cfg.path("cases").size(), "每个配置跑 5 条用例");
+            assertEquals(8, cfg.path("cases").size(), "每个配置跑 8 条用例");
 
             for (JsonNode c : cfg.path("cases")) {
-                assertEquals("ok", c.path("status").asText(),
+                assertTrue("ok".equals(c.path("status").asText()) || "skipped".equals(c.path("status").asText()),
                         "用例失败: " + c.path("id").asText() + " -> " + c.path("error_message").asText());
                 assertTrue(c.path("id").isTextual());
                 assertTrue(c.path("expected_doc_ids").isArray());
                 assertTrue(c.path("retrieved_doc_ids").isArray());
                 assertTrue(c.path("latency_ms").isNumber());
                 assertTrue(c.path("token_usage").isObject());
+
+                if ("skipped".equals(c.path("status").asText())) {
+                    assertEquals("confirmation", c.path("error_stage").asText());
+                    assertTrue(c.path("error_message").asText().contains("默认关闭"));
+                    continue;
+                }
                 assertTrue(c.path("token_usage").path("total_input_tokens").isNumber());
                 assertTrue(c.path("token_usage").path("total_output_tokens").isNumber());
-
                 JsonNode judge = c.path("judge");
                 int faithfulness = judge.path("faithfulness").asInt();
                 int relevance = judge.path("relevance").asInt();

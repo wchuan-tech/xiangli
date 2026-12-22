@@ -74,6 +74,18 @@ public final class EvalMetrics {
         return 0.0;
     }
 
+    /** 计算行为样本中通过的比例。没有可评估样本时返回 null，报告中显示为“未触发”。 */
+    public static Double passRate(int passed, int evaluated) {
+        return evaluated <= 0 ? null : passed / (double) evaluated;
+    }
+
+    /** 低基数行为结果统计，供离线报告复用。 */
+    public record BehaviorStats(int passed, int evaluated, int skipped, int failed) {
+        public Double passRate() {
+            return EvalMetrics.passRate(passed, evaluated);
+        }
+    }
+
     private static List<String> topK(List<String> retrievedDocIds, int k) {
         List<String> top = new ArrayList<>();
         if (retrievedDocIds == null) {

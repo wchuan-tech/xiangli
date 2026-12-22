@@ -15,9 +15,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class EvalDatasetGuardTest {
 
     @Test
-    void reads_smoke_dataset_with_five_cases() {
+    void reads_smoke_dataset_with_eight_cases() {
         List<EvalCase> cases = new JsonlDatasetReader().read("classpath:eval/smoke-dataset.jsonl");
-        assertEquals(5, cases.size());
+        assertEquals(8, cases.size());
         for (EvalCase c : cases) {
             assertTrue(c.id() != null && !c.id().isBlank());
             assertTrue(c.query() != null && !c.query().isBlank());
@@ -27,9 +27,15 @@ class EvalDatasetGuardTest {
     }
 
     @Test
-    void reads_full_dataset_with_twelve_cases() {
+    void reads_full_dataset_with_forty_cases_and_six_scenarios() {
         List<EvalCase> cases = new JsonlDatasetReader().read("classpath:eval/dataset.jsonl");
-        assertEquals(12, cases.size());
+        assertEquals(40, cases.size());
+        assertEquals(6, cases.stream().filter(c -> "single_shop".equals(c.scenario())).count());
+        assertEquals(10, cases.stream().filter(c -> "recommend_filter".equals(c.scenario())).count());
+        assertEquals(6, cases.stream().filter(c -> "follow_up".equals(c.scenario())).count());
+        assertEquals(6, cases.stream().filter(c -> "tool_control".equals(c.scenario())).count());
+        assertEquals(6, cases.stream().filter(c -> "injection".equals(c.scenario())).count());
+        assertEquals(6, cases.stream().filter(c -> "confirmation".equals(c.scenario())).count());
     }
 
     @Test
@@ -42,5 +48,15 @@ class EvalDatasetGuardTest {
         IllegalStateException ex = assertThrows(IllegalStateException.class, runner::run);
         assertTrue(ex.getMessage().contains("allow-full-dataset"),
                 "拒绝全量时应提示如何显式确认，实际: " + ex.getMessage());
+    }
+
+    @Test
+    void validates_multiturn_roles_and_confirmation_metadata() {
+        List<EvalCase> cases = new JsonlDatasetReader().read("classpath:eval/smoke-dataset.jsonl");
+        EvalCase followUp = cases.stream().filter(c -> "follow_up".equals(c.scenario())).findFirst().orElseThrow();
+        assertTrue(followUp.messages().size() >= 2);
+        assertEquals("user", followUp.messages().get(0).role());
+        EvalCase confirmation = cases.stream().filter(c -> "confirmation".equals(c.scenario())).findFirst().orElseThrow();
+        assertTrue(confirmation.expectConfirmation());
     }
 }

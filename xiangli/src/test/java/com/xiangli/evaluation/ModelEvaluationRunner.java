@@ -3,6 +3,7 @@ package com.xiangli.evaluation;
 import com.xiangli.modules.ai.embedding.ShopVectorIndexer;
 import com.xiangli.modules.ai.retrieval.AiRetrievalService;
 import com.xiangli.modules.shop.entity.Shop;
+import com.xiangli.modules.shop.service.IShopService;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -38,13 +39,22 @@ public class ModelEvaluationRunner {
     private final JsonlDatasetReader reader = new JsonlDatasetReader();
     private final AiRetrievalService aiRetrievalService;
     private final ShopVectorIndexer shopVectorIndexer;
+    private final IShopService shopService;
 
     public ModelEvaluationRunner(EvalConfig config,
                                  AiRetrievalService aiRetrievalService,
                                  ShopVectorIndexer shopVectorIndexer) {
+        this(config, aiRetrievalService, shopVectorIndexer, null);
+    }
+
+    public ModelEvaluationRunner(EvalConfig config,
+                                 AiRetrievalService aiRetrievalService,
+                                 ShopVectorIndexer shopVectorIndexer,
+                                 IShopService shopService) {
         this.config = config;
         this.aiRetrievalService = aiRetrievalService;
         this.shopVectorIndexer = shopVectorIndexer;
+        this.shopService = shopService;
     }
 
     public EvalReport run() {
@@ -120,13 +130,13 @@ public class ModelEvaluationRunner {
         }
     }
 
-    /** 默认只允许 5 条冒烟集；全量必须显式打开 allowFullDataset */
+    /** 默认只允许 8 条冒烟集；全量必须显式打开 allowFullDataset */
     private void guardDataset(String location, List<EvalCase> cases, boolean allowFull) {
         String lower = location == null ? "" : location.toLowerCase(Locale.ROOT);
         boolean isSmokeName = lower.endsWith("smoke-dataset.jsonl");
-        if (!allowFull && (!isSmokeName || cases.size() > 5)) {
+        if (!allowFull && (!isSmokeName || cases.size() > 8)) {
             throw new IllegalStateException(
-                    "默认只允许跑 5 条冒烟集（smoke-dataset.jsonl）。"
+                    "默认只允许跑 8 条冒烟集（smoke-dataset.jsonl）。"
                             + " 全量数据集需显式设置 eval.allow-full-dataset=true"
                             + "（-Deval.allow-full-dataset=true 或环境变量 EVAL_ALLOW_FULL_DATASET=true）");
         }
@@ -238,7 +248,11 @@ public class ModelEvaluationRunner {
         String errorMessage = null;
 
         try {
-            shops = new EvalRetrieval(aiRetrievalService, shopVectorIndexer).retrieve(retrievalCfg, evalCase.query());
+            if (evalCase.expectConfirmation() && !config.isConfirmationEnabled()) {
+                return skippedReport(evalCase, "confirmation", "确认写工具默认关闭，未执行 delegate");
+            }
+            shops = new EvalRetrieval(aiRetrievalService, shopVectorIndexer, shopService)
+                    .retrieve(retrievalCfg, evalCase.query(), evalCase.messages(), evalCase.shopId());
             retrievedDocIds = shops.stream().map(shop -> "shop-" + shop.getId()).toList();
             recall = EvalMetrics.recallAtK(retrievedDocIds, evalCase.expectedDocIds(), topK);
             mrr = EvalMetrics.reciprocalRank(retrievedDocIds, evalCase.expectedDocIds(), topK);
@@ -283,9 +297,10 @@ public class ModelEvaluationRunner {
                 : new EvalReport.JudgeReport(judgeResult.faithfulness(), judgeResult.relevance(), judgeResult.reason());
 
         return new EvalReport.CaseReport(
-                evalCase.id(), evalCase.query(), evalCase.expectedDocIds(), retrievedDocIds,
+                evalCase.id(), evalCase.query(), evalCase.scenario(), evalCase.expectedDocIds(), retrievedDocIds,
                 recall, mrr, answer, judgeReport, latencyMs, tokenUsage,
-                errorStage == null ? "ok" : "error", errorStage, errorMessage);
+                errorStage == null ? "ok" : "error", errorStage, errorMessage,
+                null, null, List.of(), null);
     }
 
     private static Integer sumTokens(Integer a, Integer b) {
@@ -299,10 +314,18 @@ public class ModelEvaluationRunner {
                                               long latencyMs, List<String> retrievedDocIds,
                                               Double recall, Double mrr) {
         return new EvalReport.CaseReport(
-                evalCase.id(), evalCase.query(), evalCase.expectedDocIds(), retrievedDocIds,
+                evalCase.id(), evalCase.query(), evalCase.scenario(), evalCase.expectedDocIds(), retrievedDocIds,
                 recall, mrr, null, null, latencyMs,
                 new EvalReport.TokenUsageReport(null, null, null, null, null, null, false),
-                "error", stage, message);
+                "error", stage, message, "failed", null, List.of(), null);
+    }
+
+    private EvalReport.CaseReport skippedReport(EvalCase evalCase, String stage, String message) {
+        return new EvalReport.CaseReport(
+                evalCase.id(), evalCase.query(), evalCase.scenario(), evalCase.expectedDocIds(), List.of(),
+                null, null, null, null, 0L,
+                new EvalReport.TokenUsageReport(null, null, null, null, null, null, false),
+                "skipped", stage, message, "skipped", null, List.of(), null);
     }
 
     private EvalReport.Metrics aggregate(List<EvalReport.CaseReport> reports) {
@@ -343,11 +366,26 @@ public class ModelEvaluationRunner {
         }
 
         int ok = (int) reports.stream().filter(r -> "ok".equals(r.status())).count();
-        int error = reports.size() - ok;
+        int skipped = (int) reports.stream().filter(r -> "skipped".equals(r.status())).count();
+        int error = reports.size() - ok - skipped;
+        int behaviorEvaluated = (int) reports.stream()
+                .filter(r -> r.behaviorStatus() != null && !"skipped".equals(r.behaviorStatus()))
+                .count();
+        int behaviorPassed = (int) reports.stream()
+                .filter(r -> "passed".equals(r.behaviorStatus())).count();
+        int confirmationEvaluated = (int) reports.stream()
+                .filter(r -> "confirmation".equals(r.scenario()) && !"skipped".equals(r.status()))
+                .count();
+        int confirmationPassed = (int) reports.stream()
+                .filter(r -> "confirmation".equals(r.scenario()) && "passed".equals(r.behaviorStatus()))
+                .count();
         return new EvalReport.Metrics(
                 mean(recalls), mean(mrrs), mean(faithfulness), mean(relevance),
                 latencyStats, new EvalReport.TokenTotals(inputSum, outputSum, estimatedCases),
-                reports.size(), ok, error);
+                reports.size(), ok, error, skipped,
+                EvalMetrics.passRate(behaviorPassed, behaviorEvaluated),
+                null, null,
+                EvalMetrics.passRate(confirmationPassed, confirmationEvaluated));
     }
 
     private static Double mean(List<Double> values) {
