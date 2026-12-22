@@ -22,7 +22,54 @@ FROM tb_user u WHERE nick_name='XL-E2E-931072';
 -- balance 10000, blogs 0, payments 0, orders 0, tasks 0, stock 1
 ```
 
-Redis 实测 GET seckill:stock:931072 为 1，SCARD seckill:order:931072 为 0。首次调试遇到首页游标残留时已生成截图和 trace。GitHub 托管 runner 及旧分页专项未测。
+Redis 实测 GET seckill:stock:931072 为 1，SCARD seckill:order:931072 为 0。首次调试遇到首页游标残留时已生成截图和 trace。GitHub 托管 runner、旧分页专项与限流/幂等 fail-open 实测已于 2026-12-22 补齐，见下节。
+
+## GitHub 托管 runner、旧分页专项与 fail-open 实测（2026-12-22）
+
+> 验证日期：2026-12-22｜分支：`feature/spring-boot-3`｜代码基线：`5eed6e8e3c3a5394b75169ed936bb37212be9ca0`（前序提交 `912eb7b`）
+> 说明：本机未安装 `gh` CLI，远端 GitHub Actions 结果通过 GitHub REST API 与浏览器登录会话核验；仓库已重命名为 `wchuan-tech/xiangli`。
+
+### 1. GitHub 托管 runner 实测
+
+| Workflow | Run ID / URL | Commit | Job 结论与耗时 | 备注 |
+|---|---|---|---|---|
+| [ci.yml](../.github/workflows/ci.yml) | [50982412945](https://github.com/wchuan-tech/xiangli/actions/runs/50982412945) | `5eed6e8` | `test`：`success`（79s） | `mvn -B test` 与 `Validate Prometheus alerts` 均通过；前序 `912eb7b`（[50981827276](https://github.com/wchuan-tech/xiangli/actions/runs/50981827276)）中 `mvn -B test` 通过，仅告警校验因缺 `--entrypoint promtool` 失败，于 `5eed6e8` 修复 |
+| [e2e.yml](../.github/workflows/e2e.yml) | [50982412726](https://github.com/wchuan-tech/xiangli/actions/runs/50982412726)（attempt 2） | `5eed6e8` | `business-flow`：`success`（119s） | 覆盖构建 jar、隔离 Compose、Chromium 业务流及 `docker compose down -v`；attempt 1 因 Maven Central 对 `maven-jar-plugin:3.4.2.pom` 返回瞬时 HTTP 429 失败，未改代码重跑通过；前序 `912eb7b`（[50981827346](https://github.com/wchuan-tech/xiangli/actions/runs/50981827346)）亦为 `success`（135s） |
+
+### 2. 旧分页专项实测（隔离环境）
+
+在独立 Compose 项目 `xiangli-e2e-verify`（应用 `18082`、Nginx `18089`、MySQL `23306` 导入本机开发库只读快照并应用 [seed.sql](../tools/e2e/seed.sql)、Redis `26379` 预置用户 `id=2` 的 `login:token:e2e-token` 登录哈希）中，使用本机 Edge 实际执行旧分页脚本：
+
+```powershell
+Set-Location tools/e2e
+$env:E2E_BASE = 'http://127.0.0.1:18089'
+node pagination.js pagination-20261222
+```
+
+- **结果**：退出码 `0`，输出 `PASS`（耗时 `12s`）。
+- **本地产物（不入库）**：`tools/e2e/artifacts/pagination-20261222/result.json` 与 5 张截图（`1-home.png`、`2-shop-comments.png`、`3-blog-comments.png`、`4-orders.png`、`5-empty.png`）。
+- **关键字段**（与旧基线 `tools/e2e/artifacts/after/result.json` 逐项一致）：
+  - `home`：`pages=30`、`items=155`、`unique=155`、`duplicated=0`、`moreButtonGone=false`
+  - `shopComments`：`pages=1`、`items=30`、`unique=30`、`moreButtonGone=true`
+  - `blogComments`：`pages=1`、`items=25`、`unique=25`、`moreButtonGone=true`
+  - `orders`：`pages=1`、`items=19`、`unique=19`、`moreButtonGone=true`
+  - `empty`：`shown=true`、`text="这一带还没有店铺"`、`shopCount=0`
+  - `doubleClick`：`requests=1`
+- **清理复核**：验收后执行 `docker compose -p xiangli-e2e-verify down -v` 并删除 `temp/` 下快照与临时 env 文件，复核无残留容器、卷或网络。
+
+### 3. 限流、订单幂等与 fail-open 实测（隔离 Redis）
+
+本次验收时本机 `6379` 的 Redis 未启动，测试实际连接隔离容器 Redis `127.0.0.1:26379` 执行：
+
+```powershell
+Set-Location xiangli
+mvn -B "-Dredis.test.port=26379" "-Dtest=RateLimitInterceptorTest,IdempotencyFilterTest,RequestProtectionLiveTest" test
+```
+
+- **单测与实时 Redis 测试**：`12/12` 通过（`IdempotencyFilterTest` 3、`RequestProtectionLiveTest` 6、`RateLimitInterceptorTest` 3；0 失败、0 错误、0 跳过；总耗时 `15.547s`）。
+- **本机复跑方式**：启动本机 `6379` Redis 后可执行 `mvn -q "-Dredis.test.port=6379" "-Dtest=RateLimitInterceptorTest,IdempotencyFilterTest,RequestProtectionLiveTest" test`。
+- **隔离环境停 Redis 实机演练**：停止隔离 Redis 后请求 `POST http://127.0.0.1:18082/user/code?phone=invalid-failopen`，返回 HTTP `200`（`{"success":false,"errorMsg":"手机号格式错误！"}`，无 500 泄漏），应用日志记录 `WARN RateLimitInterceptor - 限流 fail-open rule=login-code type=QueryTimeoutException`。
+- **边界与风险**：详见[全局限流与订单重试](rate-limit-idempotency.md)。限流与幂等在 Redis 异常时按约定 fail-open，**不保证完全幂等**；在 Redis 故障窗口、在途超过 `60s` TTL、提交后进程退出或客户端更换 `Idempotency-Key` 时仍可能重复执行，最终仍依赖业务层的数据库条件更新（`status=旧状态` / `balance >= amount`）与唯一索引防重复。
 
 ## 历史测试记录
 
