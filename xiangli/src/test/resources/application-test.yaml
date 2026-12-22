@@ -25,5 +25,9 @@ logging:
 
 # 测试环境关掉 AI 真实调用，保证 /ai/chat 走演示兜底
 xiangli:
+  rate-limit:
+    enabled: false
+  idempotency:
+    enabled: false
   ai:
     enabled: false

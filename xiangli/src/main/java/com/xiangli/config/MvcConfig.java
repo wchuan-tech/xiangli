@@ -2,6 +2,8 @@ package com.xiangli.config;
 
 import com.xiangli.common.interceptor.LoginInterceptor;
 import com.xiangli.common.interceptor.RefreshTokenInterceptor;
+import com.xiangli.common.ratelimit.RateLimitInterceptor;
+import com.xiangli.common.idempotency.IdempotencyFilter;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
@@ -12,7 +14,7 @@ import jakarta.annotation.Resource;
 /**
  * Web 层拦截器配置。
  * <p>
- * 两个拦截器分工：
+ * 身份解析与登录校验后，再执行限流与幂等检查。
  * <ol>
  *   <li>{@link RefreshTokenInterceptor}（order=0，最先执行）解析 token、把用户写进 ThreadLocal，
  *       并刷新有效期；请求结束在 afterCompletion 里清理 ThreadLocal。</li>
@@ -26,6 +28,12 @@ public class MvcConfig implements WebMvcConfigurer {
 
     @Resource
     private StringRedisTemplate stringRedisTemplate;
+
+    @Resource
+    private RateLimitInterceptor rateLimitInterceptor;
+
+    @Resource
+    private IdempotencyFilter idempotencyFilter;
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
@@ -54,5 +62,10 @@ public class MvcConfig implements WebMvcConfigurer {
         registry.addInterceptor(new RefreshTokenInterceptor(stringRedisTemplate))
                 .addPathPatterns("/**")
                 .order(0);
+
+        registry.addInterceptor(rateLimitInterceptor)
+                .addPathPatterns("/**")
+                .order(2);
+        registry.addInterceptor(idempotencyFilter).order(3);
     }
 }

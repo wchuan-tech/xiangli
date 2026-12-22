@@ -41,6 +41,8 @@
 
 ## 3. 测试环境注意
 
+- 限流与订单幂等配置见 [docs/rate-limit-idempotency.md](docs/rate-limit-idempotency.md)。test profile 默认关闭，真实 Redis 用 `mvn -q "-Dredis.test.port=6379" "-Dtest=RequestProtectionLiveTest" test`。
+
 - 本机 Redis 在 `6379`，但 `RedisChatMemoryRepositoryLiveTest` 默认连 `16379`。
   跑全量测试可用：`mvn -q "-Dredis.test.port=6379" test`（或另起 16379 端口的 Redis）。
 - 依赖真实模型/外部服务的测试应使用 `Assumptions` 在服务不可达时跳过，避免 CI 变红。

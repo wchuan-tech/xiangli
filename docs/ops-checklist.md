@@ -1,5 +1,7 @@
 # 生产部署检查清单
 
+- [ ] 按[限流与订单幂等](rate-limit-idempotency.md)核对 `xiangli.rate-limit` 和 `xiangli.idempotency`。验证登录入口 429、订单并发 409、重放头以及 Redis fail-open 告警。仅在受信入口清理转发头且后端禁止直连时信任 X-Forwarded-For。
+
 > 最后核对：2026-12-13
 > 适用版本：`eafad9f` 之后的代码
 

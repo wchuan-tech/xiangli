@@ -98,6 +98,29 @@ spring:
 mybatis-plus:
   type-aliases-package: com.xiangli.modules.user.entity,com.xiangli.modules.shop.entity,com.xiangli.modules.content.entity,com.xiangli.modules.social.entity,com.xiangli.modules.order.entity,com.xiangli.infrastructure.task
 xiangli:
+  rate-limit:
+    enabled: ${XIANGLI_RATE_LIMIT_ENABLED:true}
+    trust-forwarded-headers: ${XIANGLI_RATE_LIMIT_TRUST_FORWARDED_HEADERS:false}
+    rules:
+      - { name: login-code, methods: [POST], path-pattern: "/user/code", limit: "${XIANGLI_RATE_LIMIT_LOGIN_CODE:5}", window: 60s, key: "ip+phone" }
+      - { name: login, methods: [POST], path-pattern: "/user/login", limit: "${XIANGLI_RATE_LIMIT_LOGIN:10}", window: 60s, key: "ip" }
+      - { name: seckill, methods: [POST], path-pattern: "/voucher-order/seckill/**", limit: "${XIANGLI_RATE_LIMIT_SECKILL:10}", window: 60s, key: "user" }
+      - { name: pay, methods: [POST], path-pattern: "/voucher-order/*/pay", limit: "${XIANGLI_RATE_LIMIT_PAY:10}", window: 60s, key: "user" }
+      - { name: refund, methods: [POST], path-pattern: "/voucher-order/*/refund", limit: "${XIANGLI_RATE_LIMIT_REFUND:5}", window: 60s, key: "user" }
+      - { name: cancel, methods: [POST], path-pattern: "/voucher-order/*/cancel", limit: "${XIANGLI_RATE_LIMIT_CANCEL:10}", window: 60s, key: "user" }
+      - { name: ai-chat, methods: [POST], path-pattern: "/ai/chat", limit: "${XIANGLI_RATE_LIMIT_AI_CHAT:20}", window: 60s, key: "user" }
+  idempotency:
+    enabled: ${XIANGLI_IDEMPOTENCY_ENABLED:true}
+    header-name: ${XIANGLI_IDEMPOTENCY_HEADER_NAME:Idempotency-Key}
+    success-ttl: ${XIANGLI_IDEMPOTENCY_SUCCESS_TTL:24h}
+    in-progress-ttl: ${XIANGLI_IDEMPOTENCY_IN_PROGRESS_TTL:60s}
+    max-response-bytes: ${XIANGLI_IDEMPOTENCY_MAX_RESPONSE_BYTES:65536}
+    rules:
+      - { method: POST, path-pattern: "/voucher-order/seckill/**" }
+      - { method: POST, path-pattern: "/voucher-order/*/pay" }
+      - { method: POST, path-pattern: "/voucher-order/*/refund" }
+      - { method: POST, path-pattern: "/voucher-order/*/cancel" }
+      - { method: POST, path-pattern: "/voucher-order/*/use" }
   metrics:
     business:
       enabled: ${XIANGLI_BUSINESS_METRICS_ENABLED:true}

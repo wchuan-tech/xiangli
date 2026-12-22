@@ -81,6 +81,17 @@
 
 ## 自动化测试
 
+配置[独立测试环境](tools/e2e/README.md)后，从仓库根目录执行浏览器回归。用例覆盖验证码登录、逛店、发布笔记、秒杀、支付和异步退款。
+
+```bash
+cd tools/e2e
+npm ci
+npx playwright install chromium
+npm test
+```
+
+订单重试、429 与真实 Redis 竞态的复核命令见[限流与幂等](docs/rate-limit-idempotency.md)。
+
 测试分层、用例清单、执行数据与覆盖率见 **[docs/testing.md](docs/testing.md)**（含回归 3 轮记录）。
 
 各业务链路的流程图（登录 / 缓存 / 秒杀 / 订单状态机 / 内容 / AI / 同步 / 异步任务）见 **[docs/flows.md](docs/flows.md)**，每张图都标注了对应的类和方法。

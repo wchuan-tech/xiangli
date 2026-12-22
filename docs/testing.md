@@ -1,5 +1,31 @@
 # 测试报告：单元 / 集成 / 回归
 
+## P1 浏览器回归
+
+[运行说明](../tools/e2e/README.md)包含环境变量、隔离和清理方法。应用及 Nginx 保持限流开启，在专用 Compose 项目中用 MySQL 8.4、Redis 7.4、prod 应用和 Nginx 1.27 验证。浏览器访问宿主 18089，应用容器的 8082 映射到宿主 18082。使用 `npm ci` 和 `npx playwright install chromium` 安装后，连续执行两次 `npm test`。
+
+| 实测 | Playwright 输出 | 退款步骤 | 退出码 |
+|---|---|---|---|
+| 第一次 | 1 passed (18.0s) | 12.1s | 0 |
+| 第二次 | 1 passed (18.5s) | 12.0s | 0 |
+
+两轮都通过页面发码和登录、首页搜索和店铺详情、发笔记与 API 核对、精确订单号下的 1 → 2 → 5 → 6 状态、余额 10000 → 9801 → 10000 分、退款后库存及流水断言。两轮清理前均有本轮订单 1、笔记 1、支付与退款流水 2。清理脚本逐单断言支付与异步任务记录为零。第二轮完成后隔离库复核结果如下。
+
+```sql
+SELECT balance,
+  (SELECT COUNT(*) FROM tb_blog WHERE user_id=u.id) blogs,
+  (SELECT COUNT(*) FROM tb_pay_record WHERE user_id=u.id) payments,
+  (SELECT COUNT(*) FROM tb_voucher_order WHERE user_id=u.id) orders,
+  (SELECT COUNT(*) FROM tb_async_task) tasks,
+  (SELECT stock FROM tb_seckill_voucher WHERE voucher_id=931072) stock
+FROM tb_user u WHERE nick_name='XL-E2E-931072';
+-- balance 10000, blogs 0, payments 0, orders 0, tasks 0, stock 1
+```
+
+Redis 实测 GET seckill:stock:931072 为 1，SCARD seckill:order:931072 为 0。首次调试遇到首页游标残留时已生成截图和 trace。GitHub 托管 runner 及旧分页专项未测。
+
+## 历史测试记录
+
 > 最后核对：2026-12-13
 
 > 记录时间：2026-12-13
