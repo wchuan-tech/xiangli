@@ -65,7 +65,7 @@ jobs:
       - name: Validate Prometheus alerts
         working-directory: .
         run: |
-          docker run --rm -v "${GITHUB_WORKSPACE}/ops/prometheus:/etc/prometheus:ro" \
-            prom/prometheus:v3.2.1 promtool check rules /etc/prometheus/alerts.yml
-          docker run --rm -v "${GITHUB_WORKSPACE}/ops/prometheus:/etc/prometheus:ro" \
-            prom/prometheus:v3.2.1 promtool test rules /etc/prometheus/alerts.test.yml
+          docker run --rm --entrypoint promtool -v "${GITHUB_WORKSPACE}/ops/prometheus:/etc/prometheus:ro" \
+            prom/prometheus:v3.2.1 check rules /etc/prometheus/alerts.yml
+          docker run --rm --entrypoint promtool -v "${GITHUB_WORKSPACE}/ops/prometheus:/etc/prometheus:ro" \
+            prom/prometheus:v3.2.1 test rules /etc/prometheus/alerts.test.yml
